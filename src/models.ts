@@ -75,13 +75,28 @@ export class Directory {
   }
 
   find(name: string): SpaceUserId | undefined {
-    const wanted = name.trim().toLowerCase();
-    for (const [id, known] of this.#names) if (known.toLowerCase() === wanted) return id;
-    for (const [id, known] of this.#names) if (known.toLowerCase().split(' ')[0] === wanted) return id;
-    return undefined;
+    const wanted = normalize(name);
+    if (wanted === '') return undefined;
+    const people = [...this.#names].map(([id, known]) => ({ id, words: normalize(known).split(' ') }));
+    const unique = (matches: readonly { readonly id: SpaceUserId }[]): SpaceUserId | undefined =>
+      new Set(matches.map((match) => match.id)).size === 1 ? matches[0]?.id : undefined;
+    return (
+      unique(people.filter((person) => person.words.join(' ') === wanted)) ??
+      unique(people.filter((person) => person.words[0] === wanted)) ??
+      unique(people.filter((person) => person.words.some((word) => word === wanted))) ??
+      unique(people.filter((person) => person.words.some((word) => word.startsWith(wanted))))
+    );
   }
 
   entries(): readonly { readonly id: SpaceUserId; readonly name: string }[] {
     return [...this.#names].map(([id, name]) => ({ id, name }));
   }
 }
+
+const normalize = (text: string): string =>
+  text
+    .normalize('NFD')
+    .replace(/\p{Diacritic}/gu, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();

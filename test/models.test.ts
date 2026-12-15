@@ -99,6 +99,16 @@ describe('Directory', () => {
     expect(directory.find('Bob')).toBe(u9);
     expect(directory.find('Carol')).toBeUndefined();
   });
+
+  test('ignores accents and case and accepts a prefix', () => {
+    const fred = SpaceUserId.parse('u1');
+    const directory = new Directory({ u1: 'Frédéric', u2: 'Marie Curie', u3: 'Marine' });
+    expect(directory.find('fred')).toBe(fred);
+    expect(directory.find('FREDERIC')).toBe(fred);
+    expect(directory.find('curie')).toBe(SpaceUserId.parse('u2'));
+    expect(directory.find('mar')).toBeUndefined();
+    expect(directory.find('marine')).toBe(SpaceUserId.parse('u3'));
+  });
 });
 
 test('groupBy', () => {
