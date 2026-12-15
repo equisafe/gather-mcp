@@ -1,0 +1,40 @@
+{
+  "name": "gather-mcp",
+  "version": "0.4.0",
+  "private": true,
+  "type": "module",
+  "module": "src/index.ts",
+  "bin": {
+    "gather-mcp": "src/index.ts"
+  },
+  "engines": {
+    "bun": ">=1.2"
+  },
+  "scripts": {
+    "start": "bun src/index.ts",
+    "probe": "bun src/probe.ts",
+    "check": "tsc --noEmit",
+    "test": "bun test",
+    "verify": "bun run check && bun test",
+    "build": "bun build src/index.ts --compile --minify --outfile dist/gather-mcp",
+    "pack": "bun scripts/pack.ts"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@msgpack/msgpack": "^3.1.3",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.4.5",
+    "typescript": "^7.0.2"
+  },
+  "description": "MCP server for Gather chat: read and write channels, direct messages, threads, files and reactions. Strict TypeScript on Bun.",
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "gather",
+    "gather-town",
+    "claude",
+    "bun"
+  ]
+}

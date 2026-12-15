@@ -1,0 +1,6 @@
+node_modules
+.env
+*.har
+dist
+workspace.json
+.DS_Store
