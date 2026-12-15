@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Install Gather for Claude</title>
+<style>
+  :root { color-scheme: light dark; --accent: #4f46e5; --muted: #6b7280; --card: rgba(127,127,127,.08); }
+  * { box-sizing: border-box; }
+  body { font: 16px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; max-width: 720px; margin: 48px auto; padding: 0 24px; }
+  h1 { font-size: 28px; margin: 0 0 4px; }
+  .lead { color: var(--muted); margin: 0 0 32px; }
+  ol.steps { list-style: none; padding: 0; counter-reset: step; }
+  ol.steps > li { counter-increment: step; background: var(--card); border-radius: 14px; padding: 20px 24px 20px 72px; margin-bottom: 16px; position: relative; }
+  ol.steps > li::before { content: counter(step); position: absolute; left: 22px; top: 18px; width: 34px; height: 34px; border-radius: 50%; background: var(--accent); color: #fff; font-weight: 700; display: grid; place-items: center; }
+  h2 { font-size: 18px; margin: 0 0 6px; }
+  p { margin: 6px 0; }
+  .bookmarklet { display: inline-block; margin: 10px 0; padding: 10px 18px; border-radius: 999px; background: var(--accent); color: #fff; font-weight: 600; text-decoration: none; cursor: grab; }
+  .note { font-size: 14px; color: var(--muted); }
+  .warn { border-left: 4px solid #f59e0b; padding: 10px 16px; background: rgba(245,158,11,.1); border-radius: 8px; margin-top: 24px; }
+  kbd { font: 13px ui-monospace, monospace; padding: 1px 6px; border-radius: 4px; border: 1px solid rgba(127,127,127,.4); }
+  ul.examples { padding-left: 20px; }
+</style>
+</head>
+<body>
+<h1>Gather for Claude</h1>
+<p class="lead">Once installed, ask Claude to read your Gather channels and direct messages, reply, send images or add reactions. Takes about 5 minutes.</p>
+
+<ol class="steps">
+  <li>
+    <h2>Add the "Gather token" bookmark</h2>
+    <p>Drag this button to your bookmarks bar:</p>
+    <a class="bookmarklet" id="bookmarklet" href="#">Gather token</a>
+    <p class="note">No bookmarks bar? Press <kbd>Cmd</kbd> + <kbd>Shift</kbd> + <kbd>B</kbd> in Chrome.</p>
+  </li>
+  <li>
+    <h2>Get your token</h2>
+    <p>Open <a href="https://app.v2.gather.town" target="_blank" rel="noopener">app.v2.gather.town</a>, signed in to your account, then click the <strong>Gather token</strong> bookmark.</p>
+    <p>A window shows your token, already selected: press <kbd>Cmd</kbd> + <kbd>C</kbd> to copy it.</p>
+  </li>
+  <li>
+    <h2>Install the extension</h2>
+    <p>Open the <strong>Claude</strong> desktop app, then double-click <strong>gather.mcpb</strong>.</p>
+    <p>Click <strong>Install</strong>, paste your token in the <strong>Gather token</strong> field and confirm.</p>
+  </li>
+  <li>
+    <h2>Try it</h2>
+    <p>In a new Claude conversation:</p>
+    <ul class="examples">
+      <li>"Who am I on Gather?"</li>
+      <li>"Summarize my Gather direct messages from today"</li>
+      <li>"What was discussed in #general this week?"</li>
+      <li>"Reply to Alice that it works for me"</li>
+    </ul>
+    <p class="note">Claude always asks before sending anything.</p>
+  </li>
+</ol>
+
+<div class="warn">
+  <strong>Your token is the key to your Gather account.</strong> Never share it and only paste it into the extension setup. To revoke it, sign out of Gather on all your devices.
+</div>
+
+<script>
+  const code = `(() => {
+    const fail = () => alert('Open app.v2.gather.town, sign in, then click this bookmark again.');
+    if (!location.hostname.endsWith('gather.town')) return fail();
+    const open = indexedDB.open('firebaseLocalStorageDb');
+    open.onerror = fail;
+    open.onsuccess = () => {
+      try {
+        const read = open.result.transaction('firebaseLocalStorage').objectStore('firebaseLocalStorage').getAll();
+        read.onsuccess = () => {
+          const user = read.result.find((entry) => String(entry.fbase_key).startsWith('firebase:authUser'));
+          if (!user) return fail();
+          prompt('Your Gather token (Cmd + C to copy):', user.value.stsTokenManager.refreshToken);
+        };
+      } catch (error) {
+        fail();
+      }
+    };
+  })();`;
+  const link = document.getElementById('bookmarklet');
+  link.href = 'javascript:' + encodeURIComponent(code.replace(/\s*\n\s*/g, ' '));
+  link.addEventListener('click', (event) => {
+    event.preventDefault();
+    alert('Do not click here: drag this button to your bookmarks bar.');
+  });
+</script>
+</body>
+</html>

@@ -1,0 +1,42 @@
+{
+  "manifest_version": "0.3",
+  "name": "gather",
+  "display_name": "Gather",
+  "version": "0.0.0",
+  "description": "Read and write Gather chat: channels, direct messages, threads, files and reactions.",
+  "long_description": "Lets Claude read your Gather channels and direct messages, reply in a channel, a direct message or a thread, send links, images and files, and add reactions. Claude acts as your Gather account: it sees what you see and writes on your behalf, after you confirm.",
+  "author": { "name": "gather-mcp contributors" },
+  "icon": "icon.png",
+  "server": {
+    "type": "binary",
+    "entry_point": "server/launch.sh",
+    "mcp_config": {
+      "command": "/bin/sh",
+      "args": ["${__dirname}/server/launch.sh"],
+      "env": {
+        "GATHER_REFRESH_TOKEN": "${user_config.gather_refresh_token}"
+      }
+    }
+  },
+  "user_config": {
+    "gather_refresh_token": {
+      "type": "string",
+      "title": "Gather token",
+      "description": "Your personal Gather refresh token. Open app.v2.gather.town and click the \"Gather token\" bookmark to get it (see Install.html).",
+      "sensitive": true,
+      "required": true
+    }
+  },
+  "tools": [
+    { "name": "gather_whoami", "description": "Connected Gather account" },
+    { "name": "gather_list_channels", "description": "List channels, direct messages and meetings" },
+    { "name": "gather_read_messages", "description": "Read a channel, a direct message or a thread" },
+    { "name": "gather_send_message", "description": "Send a message, a link, an image or a thread reply" },
+    { "name": "gather_react", "description": "Add or remove a reaction" },
+    { "name": "gather_people", "description": "Known people, for mentions" },
+    { "name": "gather_get", "description": "Raw read-only Gather API access" }
+  ],
+  "compatibility": {
+    "platforms": ["darwin"]
+  }
+}
