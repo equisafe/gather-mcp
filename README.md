@@ -54,21 +54,27 @@ Both live in the browser storage of `app.v2.gather.town`.
 
 ```js
 (() => {
+  const toClipboard = typeof copy === 'function' ? copy : null;
   const open = indexedDB.open('firebaseLocalStorageDb');
   open.onsuccess = () => {
     const read = open.result.transaction('firebaseLocalStorage').objectStore('firebaseLocalStorage').getAll();
     read.onsuccess = () => {
       const user = read.result.find((entry) => String(entry.fbase_key).startsWith('firebase:authUser'));
       if (!user) return console.error('No Firebase session: sign in to app.v2.gather.town first');
+      const token = user.value.stsTokenManager.refreshToken;
       console.log('GATHER_FIREBASE_API_KEY', user.value.apiKey);
-      copy(user.value.stsTokenManager.refreshToken);
-      console.log('GATHER_REFRESH_TOKEN copied to the clipboard');
+      if (toClipboard) {
+        toClipboard(token);
+        console.log('GATHER_REFRESH_TOKEN copied to the clipboard');
+      } else {
+        prompt('GATHER_REFRESH_TOKEN (Cmd + C to copy):', token);
+      }
     };
   };
 })();
 ```
 
-If Chrome blocks pasting, type `allow pasting` first.
+If Chrome blocks pasting, type `allow pasting` first. DevTools' `copy()` only exists while the console evaluates the snippet, so it is captured up front; when it is unavailable, the token is shown in a prompt instead.
 
 **Manually.** DevTools, **Application**, **IndexedDB**, `firebaseLocalStorageDb`, `firebaseLocalStorage`, then the `firebase:authUser:<apiKey>:[DEFAULT]` entry:
 
