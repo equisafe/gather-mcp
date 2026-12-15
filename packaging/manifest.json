@@ -33,7 +33,7 @@
     { "name": "gather_read_messages", "description": "Read a channel, a direct message or a thread" },
     { "name": "gather_send_message", "description": "Send a message, a link, an image or a thread reply" },
     { "name": "gather_react", "description": "Add or remove a reaction" },
-    { "name": "gather_people", "description": "Known people, for mentions" },
+    { "name": "gather_people", "description": "People of the space, with who is online" },
     { "name": "gather_get", "description": "Raw read-only Gather API access" }
   ],
   "compatibility": {

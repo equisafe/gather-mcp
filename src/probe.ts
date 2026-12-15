@@ -2,7 +2,6 @@
 import { GatherChat } from './chat.ts';
 import { readEnv } from './env.ts';
 import { GatherClient, GatherError } from './gather.ts';
-import { Directory } from './models.ts';
 
 const env = readEnv();
 const gather = new GatherClient({
@@ -10,7 +9,7 @@ const gather = new GatherClient({
   firebaseApiKey: env.GATHER_FIREBASE_API_KEY,
   spaceId: env.GATHER_SPACE_ID,
 });
-const chat = new GatherChat(gather, new Directory(env.GATHER_PEOPLE));
+const chat = new GatherChat(gather);
 
 async function step(label: string, run: () => Promise<string>): Promise<void> {
   try {
@@ -22,6 +21,12 @@ async function step(label: string, run: () => Promise<string>): Promise<void> {
 }
 
 await step('account', async () => (await chat.me()).name);
+
+await step('members', async () => {
+  const members = await chat.members();
+  const active = members.filter((member) => member.active);
+  return `${members.length} people, ${active.length} active, ${members.filter((member) => member.online).length} online`;
+});
 
 const channels = await chat.channels();
 await step('channels', async () =>

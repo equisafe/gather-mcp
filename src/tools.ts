@@ -8,6 +8,12 @@ import { CursorId, MessageId, QueryShape, type Json } from './schema.ts';
 
 const Anything = z.unknown();
 
+const fold = (text: string): string =>
+  text
+    .normalize('NFD')
+    .replace(/\p{Diacritic}/gu, '')
+    .toLowerCase();
+
 const ok = (value: unknown): CallToolResult => ({
   content: [{ type: 'text', text: JSON.stringify(toJson(value), null, 2) }],
 });
@@ -217,13 +223,24 @@ export function registerTools(server: McpServer, gather: GatherClient, chat: Gat
   server.registerTool(
     'gather_people',
     {
-      description: "Known people (Gather id to name), to write a <@id> mention or find someone's direct message.",
-      inputSchema: {},
+      description:
+        "People of the space, read live from Gather (name, role, online now, time zone). Use it to find someone's id for a <@id> mention or to check who is online. Deactivated members are hidden unless includeInactive is set.",
+      inputSchema: {
+        search: z.string().min(1).optional().describe('Part of a name, accents and case ignored'),
+        onlineOnly: z.boolean().default(false).describe('Only people connected right now'),
+        includeInactive: z.boolean().default(false).describe('Also list deactivated members'),
+      },
       annotations: { readOnlyHint: true },
     },
-    safely(async () => {
-      const me = await chat.me();
-      return { me, people: chat.directory.entries() };
+    safely(async ({ search, onlineOnly, includeInactive }) => {
+      const [me, members] = await Promise.all([chat.me(), chat.members()]);
+      const wanted = search === undefined ? null : fold(search);
+      const people = members
+        .filter((member) => includeInactive || member.active)
+        .filter((member) => !onlineOnly || member.online)
+        .filter((member) => wanted === null || fold(member.name).includes(wanted))
+        .toSorted((a, b) => Number(b.online) - Number(a.online) || a.name.localeCompare(b.name));
+      return { me: { id: me.id, name: me.name }, count: people.length, people };
     }),
   );
 

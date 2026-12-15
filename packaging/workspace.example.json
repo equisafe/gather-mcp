@@ -1,7 +1,4 @@
 {
   "spaceId": "<space UUID>",
-  "firebaseApiKey": "<Firebase web API key>",
-  "people": {
-    "<spaceUserId>": "Display Name"
-  }
+  "firebaseApiKey": "<Firebase web API key>"
 }

@@ -13,7 +13,6 @@ const targets = (Bun.env['GATHER_TARGETS'] ?? 'bun-darwin-arm64').split(',').fil
 const Workspace = z.object({
   spaceId: z.string().min(1),
   firebaseApiKey: z.string().min(1),
-  people: z.record(z.string().min(1), z.string().min(1)).default({}),
 });
 const workspaceFile = Bun.file(join(root, 'workspace.json'));
 if (!(await workspaceFile.exists()))
@@ -54,7 +53,6 @@ await Bun.write(
             ...manifest.server.mcp_config.env,
             GATHER_SPACE_ID: workspace.spaceId,
             GATHER_FIREBASE_API_KEY: workspace.firebaseApiKey,
-            GATHER_PEOPLE: JSON.stringify(workspace.people),
           },
         },
       },

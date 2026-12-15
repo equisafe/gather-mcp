@@ -88,6 +88,12 @@ export class GatherClient {
     return this.#token?.userId ?? null;
   }
 
+  async credentials(): Promise<{ readonly jwt: string; readonly authUserId: string }> {
+    const token = await this.#accessToken();
+    if (token.userId === null) throw new GatherError('auth', 'Firebase did not return the account id of the refresh token');
+    return { jwt: token.value, authUserId: token.userId };
+  }
+
   async request<S extends z.ZodType>(
     method: HttpMethod,
     path: readonly string[],

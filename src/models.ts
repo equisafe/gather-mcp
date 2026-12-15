@@ -47,29 +47,34 @@ export function groupBy<T, K>(items: readonly T[], key: (item: T) => K): Readonl
   return groups;
 }
 
+interface Person {
+  readonly name: string;
+  readonly active: boolean;
+}
+
 export class Directory {
-  readonly #names = new Map<SpaceUserId, string>();
+  readonly #people = new Map<SpaceUserId, Person>();
 
   constructor(seed: Readonly<Record<string, string>> = {}) {
-    for (const [id, name] of Object.entries(seed)) this.#names.set(SpaceUserId.parse(id), name);
+    for (const [id, name] of Object.entries(seed)) this.add(SpaceUserId.parse(id), name);
   }
 
-  add(id: SpaceUserId, name: string): void {
-    if (name.trim() !== '') this.#names.set(id, name);
+  add(id: SpaceUserId, name: string, active = true): void {
+    if (name.trim() !== '') this.#people.set(id, { name, active });
   }
 
   name(id: SpaceUserId): string | undefined {
-    return this.#names.get(id);
+    return this.#people.get(id)?.name;
   }
 
   label(id: SpaceUserId): string {
-    return this.#names.get(id) ?? id;
+    return this.name(id) ?? id;
   }
 
   humanize(text: string): string {
     return text.replace(/<@([^>]+)>/g, (whole: string, id: string): string => {
       const parsed = SpaceUserId.safeParse(id);
-      const name = parsed.success ? this.#names.get(parsed.data) : undefined;
+      const name = parsed.success ? this.name(parsed.data) : undefined;
       return name === undefined ? whole : `@${name}`;
     });
   }
@@ -77,20 +82,29 @@ export class Directory {
   find(name: string): SpaceUserId | undefined {
     const wanted = normalize(name);
     if (wanted === '') return undefined;
-    const people = [...this.#names].map(([id, known]) => ({ id, words: normalize(known).split(' ') }));
-    const unique = (matches: readonly { readonly id: SpaceUserId }[]): SpaceUserId | undefined =>
-      new Set(matches.map((match) => match.id)).size === 1 ? matches[0]?.id : undefined;
-    return (
-      unique(people.filter((person) => person.words.join(' ') === wanted)) ??
-      unique(people.filter((person) => person.words[0] === wanted)) ??
-      unique(people.filter((person) => person.words.some((word) => word === wanted))) ??
-      unique(people.filter((person) => person.words.some((word) => word.startsWith(wanted))))
-    );
+    const everyone = [...this.#people].map(([id, person]) => ({
+      id,
+      active: person.active,
+      words: normalize(person.name).split(' '),
+    }));
+    return search(everyone.filter((person) => person.active), wanted) ?? search(everyone, wanted);
   }
+}
 
-  entries(): readonly { readonly id: SpaceUserId; readonly name: string }[] {
-    return [...this.#names].map(([id, name]) => ({ id, name }));
-  }
+interface Candidate {
+  readonly id: SpaceUserId;
+  readonly words: readonly string[];
+}
+
+function search(people: readonly Candidate[], wanted: string): SpaceUserId | undefined {
+  const unique = (matches: readonly Candidate[]): SpaceUserId | undefined =>
+    new Set(matches.map((match) => match.id)).size === 1 ? matches[0]?.id : undefined;
+  return (
+    unique(people.filter((person) => person.words.join(' ') === wanted)) ??
+    unique(people.filter((person) => person.words[0] === wanted)) ??
+    unique(people.filter((person) => person.words.some((word) => word === wanted))) ??
+    unique(people.filter((person) => person.words.some((word) => word.startsWith(wanted))))
+  );
 }
 
 const normalize = (text: string): string =>

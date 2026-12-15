@@ -2,6 +2,7 @@ import { basename } from 'node:path';
 import { z } from 'zod';
 import { GatherError, type GatherClient } from './gather.ts';
 import { Directory, groupBy, parseModels } from './models.ts';
+import { fetchMembers, type Member } from './roster.ts';
 import {
   ChannelsResponse,
   ChatChannel,
@@ -83,30 +84,70 @@ export type AttachmentSource =
   | { readonly kind: 'path'; readonly path: string; readonly name?: string | undefined }
   | { readonly kind: 'url'; readonly url: string; readonly name?: string | undefined };
 
+const MEMBERS_TTL_MS = 10 * 60 * 1000;
+const MEMBERS_RETRY_MS = 60 * 1000;
+
+interface Roster {
+  readonly members: readonly Member[];
+  readonly loadedAt: number;
+}
+
 export class GatherChat {
   readonly #gather: GatherClient;
-  readonly #directory: Directory;
+  readonly #fetchMembers: (gather: GatherClient) => Promise<readonly Member[]>;
+  #directory = new Directory();
+  #roster: Roster | null = null;
+  #loading: Promise<Roster> | null = null;
+  #failedAt = 0;
   #me: Me | null = null;
 
-  constructor(gather: GatherClient, directory: Directory) {
+  constructor(gather: GatherClient, loadMembers: (gather: GatherClient) => Promise<readonly Member[]> = fetchMembers) {
     this.#gather = gather;
-    this.#directory = directory;
-  }
-
-  get directory(): Directory {
-    return this.#directory;
+    this.#fetchMembers = loadMembers;
   }
 
   async me(): Promise<Me> {
-    if (this.#me !== null) return this.#me;
-    const me = await this.#gather.request('GET', ['users', 'me'], Me);
-    this.#directory.add(me.id, me.name);
-    this.#me = me;
-    return me;
+    if (this.#me === null) this.#me = await this.#gather.request('GET', ['users', 'me'], Me);
+    this.#directory.add(this.#me.id, this.#me.name);
+    return this.#me;
+  }
+
+  async members(): Promise<readonly Member[]> {
+    const roster = this.#roster;
+    if (roster !== null && Date.now() - roster.loadedAt < MEMBERS_TTL_MS) return roster.members;
+    this.#loading ??= this.#fetchMembers(this.#gather)
+      .then((members): Roster => {
+        const directory = new Directory();
+        for (const member of members) directory.add(member.id, member.name, member.active);
+        this.#directory = directory;
+        const fresh = { members, loadedAt: Date.now() };
+        this.#roster = fresh;
+        return fresh;
+      })
+      .finally(() => {
+        this.#loading = null;
+      });
+    return (await this.#loading).members;
+  }
+
+  async #names(): Promise<Directory> {
+    if (Date.now() - this.#failedAt > MEMBERS_RETRY_MS)
+      try {
+        await this.members();
+      } catch (error) {
+        this.#failedAt = Date.now();
+        console.error(`gather-mcp: member names unavailable (${error instanceof Error ? error.message : String(error)})`);
+      }
+    await this.me();
+    return this.#directory;
   }
 
   async channels(): Promise<readonly Channel[]> {
-    const [me, body] = await Promise.all([this.me(), this.#gather.request('GET', CHANNELS, ChannelsResponse)]);
+    const [me, names, body] = await Promise.all([
+      this.me(),
+      this.#names(),
+      this.#gather.request('GET', CHANNELS, ChannelsResponse),
+    ]);
     const channels = parseModels(body.serializedModels, 'ChatChannel', ChatChannel).items;
     const members = groupBy(
       parseModels(body.serializedModels, 'ChatChannelMember', ChatChannelMember).items,
@@ -121,10 +162,10 @@ export class GatherChat {
         return {
           id: channel.id,
           type: channel.type,
-          name: direct || channel.name === null || channel.name === '' ? shown.map((id) => this.#directory.label(id)).join(', ') || '(me)' : channel.name,
+          name: direct || channel.name === null || channel.name === '' ? shown.map((id) => names.label(id)).join(', ') || '(me)' : channel.name,
           description: channel.description === '' ? null : channel.description,
           memberIds,
-          members: memberIds.map((id) => this.#directory.label(id)),
+          members: memberIds.map((id) => names.label(id)),
           updatedAt: channel.updatedAt,
         };
       })
@@ -132,10 +173,10 @@ export class GatherChat {
   }
 
   async resolve(ref: string): Promise<Channel> {
-    const channels = await this.channels();
+    const [channels, names] = await Promise.all([this.channels(), this.#names()]);
     const raw = ref.trim();
     const wanted = raw.replace(/^[#@]/, '').toLowerCase();
-    const person = this.#directory.find(wanted);
+    const person = names.find(wanted);
     const direct = channels.filter((channel) => channel.type === 'DirectMessage');
     const found =
       channels.find((channel) => channel.id === raw) ??
@@ -148,13 +189,13 @@ export class GatherChat {
       throw new Error(
         person === undefined
           ? `Channel not found: ${ref}. Call gather_list_channels to see ids and names.`
-          : `No direct message with ${this.#directory.label(person)} for this account yet. Open it in Gather first.`,
+          : `No direct message with ${names.label(person)} for this account yet. Open it in Gather first.`,
       );
     return found;
   }
 
   async read(channelId: ChannelId, options: ReadOptions = {}): Promise<MessagePage> {
-    await this.me();
+    const names = await this.#names();
     const pages = Math.max(1, Math.min(options.pages ?? 1, 20));
     const messages: Message[] = [];
     let cursor = options.cursor ?? null;
@@ -163,7 +204,7 @@ export class GatherChat {
       const body = await this.#gather.request('GET', [...CHANNELS, channelId, 'messages'], MessagesResponse, {
         query: { threadParentId: options.threadParentId, previousCursorId: cursor ?? undefined },
       });
-      const parsed = this.#messages(body);
+      const parsed = this.#messages(body, names);
       messages.push(...parsed.messages);
       skipped += parsed.skipped;
       cursor = body.cursors.previousCursorId;
@@ -236,7 +277,7 @@ export class GatherChat {
     };
   }
 
-  #messages(body: MessagesResponse): { readonly messages: readonly Message[]; readonly skipped: number } {
+  #messages(body: MessagesResponse, names: Directory): { readonly messages: readonly Message[]; readonly skipped: number } {
     const models = body.serializedModels;
     const parsed = parseModels(models, 'ChatMessage', ChatMessage);
     const reactions = groupBy(parseModels(models, 'ChatMessageReaction', ChatMessageReaction).items, (r) => r.chatMessageId);
@@ -247,8 +288,8 @@ export class GatherChat {
         id: message.id,
         at: message.createdAt,
         authorId: message.spaceUserId,
-        author: this.#directory.label(message.spaceUserId),
-        text: this.#directory.humanize(message.message),
+        author: names.label(message.spaceUserId),
+        text: names.humanize(message.message),
         type: message.type,
         edited: message.editedAt !== null,
         threadParentId: message.threadParentId,
@@ -256,7 +297,7 @@ export class GatherChat {
         lastReplyAt: message.computedThreadPreview?.lastReplyAt ?? null,
         reactions: [...byCode].map(([code, list]) => ({
           code,
-          by: list.map((reaction) => this.#directory.label(reaction.spaceUserId)),
+          by: list.map((reaction) => names.label(reaction.spaceUserId)),
         })),
         attachments: (files.get(message.id) ?? []).map((file) => ({
           name: file.fileName,

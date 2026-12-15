@@ -18,11 +18,13 @@ Written in strict TypeScript and runs on [Bun](https://bun.sh). It talks to the 
 | 🖼️ | Attach images and files from a local path or a URL |
 | ↩️ | Reply in a thread |
 | ✅ | Add or remove reactions |
-| 👤 | Mention people (`<@spaceUserId>`) and show mentions by name |
+| 👤 | Show authors, reactions and mentions by name, mention people (`<@spaceUserId>`) |
+| 🟢 | See who is online, their role and time zone |
 
 Example prompts:
 
 - "Who am I on Gather?"
+- "Who is online right now?"
 - "Summarize what was said in #general this week"
 - "Read the thread under the last message in #support and tell me if it was solved"
 - "Reply to Alice that I will look at it this afternoon"
@@ -42,9 +44,8 @@ Authentication follows the web app: a Firebase refresh token is exchanged for a 
 | `GATHER_REFRESH_TOKEN` | yes | Firebase refresh token of the account (see below) |
 | `GATHER_FIREBASE_API_KEY` | yes | Firebase web API key of `app.v2.gather.town` (see below) |
 | `GATHER_SPACE_ID` | yes | Space UUID, or an `app.v2.gather.town` URL that contains it |
-| `GATHER_PEOPLE` | no | JSON object `{"<spaceUserId>": "Display Name"}` used to show names |
 
-The Gather API does not expose other members' names. Authors and mentions missing from `GATHER_PEOPLE` are shown by id.
+Names of the other members are read live from Gather when needed and kept in memory for 10 minutes. Nothing is written to disk.
 
 ### Getting the token and the API key
 
@@ -127,7 +128,7 @@ Add to `~/Library/Application Support/Claude/claude_desktop_config.json`, then q
 
 `bun run pack` builds a one-click [MCP Bundle](https://github.com/anthropics/mcpb) for macOS:
 
-1. Copy `packaging/workspace.example.json` to `workspace.json` and fill in the space id, the Firebase API key and, optionally, the people directory. This file is git-ignored and is baked into the bundle.
+1. Copy `packaging/workspace.example.json` to `workspace.json` and fill in the space id and the Firebase API key. This file is git-ignored and is baked into the bundle.
 2. Run `bun run pack`.
 3. Share `dist/release/`: `gather.mcpb` plus `Install.html`.
 
@@ -146,15 +147,14 @@ claude.ai on the web and on mobile only accepts remote MCP servers over HTTPS, s
 | `gather_read_messages` | Channel, direct message or thread (`threadParentId`); history with `pages` or `cursor`; filters `last`, `since`, `contains` |
 | `gather_send_message` | Message, direct message or thread reply; `attachments` from local paths or URLs (10 max, 25 MB each) |
 | `gather_react` | Add or remove a reaction (`+1`, `eyes`, `check_mark_button`...) |
-| `gather_people` | Known people, for `<@spaceUserId>` mentions |
+| `gather_people` | People of the space (name, role, online, time zone), read live |
 | `gather_get` | Raw read-only GET on the space API |
 
 ## Limitations
 
 - Cannot start a new direct message, only write in one that already exists.
 - Cannot edit or delete messages.
-- No presence and no global search: search runs per channel.
-- Names of other members come from `GATHER_PEOPLE` only.
+- No global search: search runs per channel.
 
 ## Gather API notes
 
@@ -170,6 +170,12 @@ Base URL: `https://api.v2.gather.town/api/v2/spaces/<spaceId>/`. Responses are m
 | `POST chat/channels/<id>/messages` | `{ message, threadParentId?, files? }` |
 | `POST chat/chats/files` | Multipart upload (`fileName`, `type=ChatAttachment`, `file`), returns `{ id }` |
 | `POST` / `DELETE .../messages/<id>/reactions` | `{ code }` |
+
+No REST route lists the members of a space. The web app gets them from the realtime gateway, which `src/roster.ts` reads once and then closes:
+
+1. Open `wss://game-router.v2.gather.town/gather-game-v2?spaceId=<spaceId>&authUserId=<Firebase uid>`.
+2. Send msgpack messages `{ type: "Authenticate", credential: { type: "JWT", jwt } }`, `{ type: "ConnectToSpace", spaceId }` and `{ type: "Subscribe" }`.
+3. Read the `FullStateChunk` messages (`chunkConfig.totalChunks`) and keep the `addmodel` patches of model `SpaceUser`.
 
 ## Development
 

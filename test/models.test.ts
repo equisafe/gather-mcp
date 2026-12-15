@@ -3,6 +3,7 @@ import { encode, ExtData } from '@msgpack/msgpack';
 import { readEnv } from '../src/env.ts';
 import { decodeMsgpack, parseSpaceId } from '../src/gather.ts';
 import { Directory, groupBy, parseModels, toJson } from '../src/models.ts';
+import { membersFromPatches } from '../src/roster.ts';
 import { ChatChannel, ChatMessage, Me, MessagesResponse, SpaceUserId } from '../src/schema.ts';
 
 const SPACE = '11111111-aaaa-4bbb-8ccc-222222222222';
@@ -22,12 +23,7 @@ describe('readEnv', () => {
     expect(() => readEnv({ ...env, GATHER_REFRESH_TOKEN: undefined })).toThrow('GATHER_REFRESH_TOKEN is missing');
     expect(() => readEnv({ ...env, GATHER_FIREBASE_API_KEY: ' ' })).toThrow('GATHER_FIREBASE_API_KEY is empty');
     expect(() => readEnv({ ...env, GATHER_SPACE_ID: undefined })).toThrow('GATHER_SPACE_ID is missing');
-    expect(readEnv({ ...env, GATHER_REFRESH_TOKEN: ' token ' })).toEqual({ ...env, GATHER_PEOPLE: {} });
-  });
-
-  test('parses GATHER_PEOPLE as JSON', () => {
-    expect(readEnv({ ...env, GATHER_PEOPLE: '{"u1":"Alice"}' }).GATHER_PEOPLE).toEqual({ u1: 'Alice' });
-    expect(() => readEnv({ ...env, GATHER_PEOPLE: 'not json' })).toThrow('GATHER_PEOPLE');
+    expect(readEnv({ ...env, GATHER_REFRESH_TOKEN: ' token ' })).toEqual(env);
   });
 });
 
@@ -108,6 +104,35 @@ describe('Directory', () => {
     expect(directory.find('curie')).toBe(SpaceUserId.parse('u2'));
     expect(directory.find('mar')).toBeUndefined();
     expect(directory.find('marine')).toBe(SpaceUserId.parse('u3'));
+  });
+
+  test('prefers active members over deactivated ones', () => {
+    const directory = new Directory();
+    directory.add(SpaceUserId.parse('old'), 'Fred Old', false);
+    directory.add(SpaceUserId.parse('new'), 'Fred New');
+    expect(directory.find('fred')).toBe(SpaceUserId.parse('new'));
+    expect(directory.find('fred old')).toBe(SpaceUserId.parse('old'));
+  });
+});
+
+describe('membersFromPatches', () => {
+  test('keeps SpaceUser models and their status', () => {
+    const user = (id: string, name: string, extra: Record<string, unknown> = {}) => ({
+      op: 'addmodel',
+      model: 'SpaceUser',
+      data: { id, name, position: new ExtData(0, new Uint8Array(2)), ...extra },
+    });
+    const members = membersFromPatches([
+      user('u1', 'Alice', { coreRole: 'Admin', connected: true, timezone: 'Europe/Paris' }),
+      user('u2', 'Bob', { coreRole: 'DeactivatedMember', lastOnlineAt: new Date(0) }),
+      { op: 'addmodel', model: 'ChatChannel', data: { id: 'c1', name: 'general' } },
+      { op: 'addmodel', model: 'SpaceUser', data: { id: 'broken' } },
+      'noise',
+    ]);
+    expect(members).toEqual([
+      { id: SpaceUserId.parse('u1'), name: 'Alice', role: 'Admin', active: true, online: true, bot: false, timezone: 'Europe/Paris', lastOnlineAt: null },
+      { id: SpaceUserId.parse('u2'), name: 'Bob', role: 'DeactivatedMember', active: false, online: false, bot: false, timezone: null, lastOnlineAt: new Date(0) },
+    ]);
   });
 });
 
